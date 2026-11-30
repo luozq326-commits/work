@@ -1,0 +1,1955 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaperReader · 端侧文献精读</title>
+<link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+<script src="/static/vendor/katex/katex.min.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="mark">P</span>
+    <div class="brand-txt">
+      <div class="logo">Paper<span>Reader</span></div>
+      <div class="status"><i class="dot" id="dot"></i><span id="modelTxt">检查模型…</span></div>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div class="seg">
+  <div class="dd" id="ddRange">
+    <button class="dd-btn" onclick="toggleDD('ddRange')">翻译范围：<b id="rangeLabel">全文</b></button>
+    <div class="dd-menu">
+      <div data-v="all" onclick="pickRange('all')">全文（除参考文献）</div>
+      <div data-v="core" onclick="pickRange('core')">摘要 + 方法 + 实验</div>
+      <div data-v="abstract" onclick="pickRange('abstract')">仅摘要（最快）</div>
+    </div>
+  </div>
+  <div class="dd" id="ddParse">
+    <button class="dd-btn" onclick="toggleDD('ddParse')">解析：<b id="parseLabel">快速</b></button>
+    <div class="dd-menu">
+      <div data-v="auto" onclick="pickParse('auto')">快速（PyMuPDF，约 10 秒）</div>
+      <div data-v="mineru" id="optMineru" onclick="pickParse('mineru')">精细（MinerU，约 30~60 秒/篇）</div>
+    </div>
+  </div>
+  <div class="dd" id="ddModel">
+    <button class="dd-btn" onclick="toggleDD('ddModel')">模型：<b id="modelLabel">本机</b></button>
+    <div class="dd-menu" id="modelMenu"></div>
+  </div>
+  </div>
+  <div class="vsep"></div>
+  <div class="acts">
+  <div class="dd" id="ddType">
+    <button class="dd-btn" onclick="toggleDD('ddType')" title="调整正文字号与行距">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round"><path d="M4 19 9.5 5l5.5 14"/><path d="M6.5 14h6"/><path d="M17 19V9"/><path d="M14.5 11.5 17 9l2.5 2.5"/></svg>
+      <b id="typoLabel">字号</b>
+    </button>
+    <div class="dd-menu typo-menu" id="typoMenu"></div>
+  </div>
+  <button id="btnRerun" class="ghost hide" onclick="rerunCurrent()" title="按当前模型与术语库重新解析并翻译"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg><span class="btn-label">重新翻译</span></button>
+  <button id="btnCal" class="ghost" title="打卡日历"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/><path d="m8.5 15 1.8 1.8 3.4-3.6"/></svg><span class="btn-label">打卡</span></button>
+  <button id="btnSearch" class="ghost" title="跨文献检索"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="btn-label">检索</span></button>
+  <button id="btnImage" class="ghost" title="图片翻译"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5L5 20"/></svg><span class="btn-label">图片翻译</span></button>
+  <button id="btnTerms" class="ghost" title="术语库"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h9a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3z"/><path d="M20 5v14"/></svg><span class="btn-label">术语库</span></button>
+  <button id="btnNotes" class="ghost" title="历史笔记"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3h9l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v6h6"/></svg><span class="btn-label">历史笔记</span></button>
+  <button id="btnPick" class="primary"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg><span class="btn-label">选择 PDF</span></button>
+  </div>
+  <input type="file" id="file" accept="application/pdf" hidden>
+</header>
+<div id="bar"><i></i></div>
+
+<main id="main">
+  <div class="col left">
+    <div class="sec-head">章节</div>
+    <div id="toc"></div>
+  </div>
+  <div class="split" data-side="left" title="拖动调整章节栏宽度"></div>
+  <div class="col center" id="center">
+    <div class="empty" id="empty">
+      <svg class="empty-ico" width="44" height="44" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/>
+        <path d="M14 3v5h5"/><path d="M8.5 13h7"/><path d="M8.5 16.5h4.5"/>
+      </svg>
+      <h2>选一篇论文开始精读</h2>
+      <p>解析 → 翻译 → 要素抽取 → 笔记，全程在本机完成</p>
+      <button class="primary" onclick="document.getElementById('file').click()">选择 PDF</button>
+      <div class="empty-hints">也可以把 PDF 拖进窗口，或 <kbd>Ctrl</kbd>+<kbd>V</kbd> 粘贴截图翻译</div>
+    </div>
+  </div>
+  <div class="split" data-side="right" title="拖动调整右栏宽度"></div>
+  <div class="col right" id="right">
+    <div class="panel-block">
+      <h3>结构化要素</h3>
+      <div class="field"><div class="fv" style="color:var(--muted)">尚未处理论文</div></div>
+    </div>
+  </div>
+</main>
+
+<div class="mask" id="mask">
+  <div class="modal">
+    <div class="modal-h">
+      <h2 id="modalTitle">术语库</h2>
+      <div class="spacer"></div>
+      <button class="ghost" id="modalClose">关闭</button>
+    </div>
+    <div class="modal-b" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+// 渲染异常不能静默：出错时把原因写进页面标题，便于无头浏览器排查
+window.onerror = (msg, src, line, col) => { document.title = 'ERR: ' + msg + ' @' + line + ':' + col; };
+const el = (tag, cls, txt) => { const n = document.createElement(tag);
+  if (cls) n.className = cls; if (txt !== undefined) n.textContent = txt; return n; };
+const KIND_CN = {abstract:'摘要',introduction:'引言',related:'相关工作',method:'方法',
+  experiment:'实验',discussion:'讨论',conclusion:'结论',acknowledg:'致谢',
+  references:'参考文献',appendix:'附录',other:'其他',front:'题名页'};
+
+let task = null, timer = null, currentFile = null;
+let RANGE = 'all';
+let PARSE = 'auto';
+let SETTINGS = null;
+let LAST_CANDS = [];
+let EQ_TEX = [];  // 当前渲染批次的公式 LaTeX，下标对应 .eq-render[data-eq]
+const RANGE_LABEL = {all:'全文', core:'摘要+方法+实验', abstract:'仅摘要'};
+const PARSE_LABEL = {auto:'快速', mineru:'精细'};
+
+function toggleDD(id){
+  if(id === 'ddType') renderTypoMenu();
+  const d = document.getElementById(id);
+  document.querySelectorAll('.dd').forEach(x => { if(x !== d) x.classList.remove('open'); });
+  d.classList.toggle('open');
+}
+function closeDD(){ document.querySelectorAll('.dd').forEach(x => x.classList.remove('open')); }
+document.addEventListener('click', e => {
+  // 目标已被重绘替换掉（isConnected=false）时不算点到外面
+  if(!e.target.isConnected) return;
+  if(!e.target.closest('.dd')) closeDD();
+});
+
+/* ---------- 字号与行距 ---------- */
+const TYPO_DEFAULT = { size: 15, lh: 1.95 };
+let TYPO = Object.assign({}, TYPO_DEFAULT,
+  JSON.parse(localStorage.getItem('pr_typo') || '{}'));
+
+function applyTypo(){
+  const root = document.documentElement;
+  root.style.setProperty('--read-size', TYPO.size + 'px');
+  root.style.setProperty('--read-lh', TYPO.lh);
+  const lb = document.getElementById('typoLabel');
+  if(lb) lb.textContent = TYPO.size + 'px';
+  localStorage.setItem('pr_typo', JSON.stringify(TYPO));
+  refreshTypoMenu();
+}
+
+// 面板只建一次，之后原地更新数字和高亮。
+// 之前每次调整都重建 innerHTML，点中的按钮被换掉，
+// 冒泡到 document 时 e.target 已脱离文档，判定"点在外面"就把面板关了。
+function renderTypoMenu(){
+  const box = document.getElementById('typoMenu');
+  if(!box || box.dataset.built) return;
+  const lhPresets = [['紧凑', 1.65], ['标准', 1.95], ['宽松', 2.2]];
+  box.innerHTML = `
+    <div class="typo-block">
+      <div class="typo-label">正文字号</div>
+      <div class="typo-row">
+        <button class="typo-step" onclick="stepTypo(-1)" title="小一号">−</button>
+        <b class="typo-val">${TYPO.size}px</b>
+        <button class="typo-step" onclick="stepTypo(1)" title="大一号">+</button>
+      </div>
+    </div>
+    <div class="typo-block">
+      <div class="typo-label">行距</div>
+      <div class="typo-row">
+        ${lhPresets.map(([n, v]) => `<button class="typo-chip${Math.abs(TYPO.lh - v) < 0.02 ? ' sel' : ''}"
+          data-lh="${v}" onclick="setTypo('lh', ${v})">${n}</button>`).join('')}
+      </div>
+    </div>
+    <div class="typo-foot">
+      <span class="typo-preview">正文预览 Aa</span>
+      <button onclick="resetTypo()">恢复默认</button>
+    </div>`;
+  box.dataset.built = '1';
+  refreshTypoMenu();
+}
+
+function refreshTypoMenu(){
+  const box = document.getElementById('typoMenu');
+  if(!box) return;
+  const val = box.querySelector('.typo-val');
+  if(val) val.textContent = TYPO.size + 'px';
+  box.querySelectorAll('.typo-chip').forEach(b => {
+    b.classList.toggle('sel', Math.abs(TYPO.lh - Number(b.dataset.lh)) < 0.02);
+  });
+  const pv = box.querySelector('.typo-preview');
+  if(pv){
+    pv.style.fontSize = TYPO.size + 'px';
+    pv.style.lineHeight = TYPO.lh;
+  }
+}
+
+function stepTypo(delta){
+  TYPO.size = Math.max(12, Math.min(22, TYPO.size + delta));
+  applyTypo();
+}
+function setTypo(key, val){
+  TYPO[key] = val;
+  applyTypo();
+}
+function resetTypo(){
+  TYPO = Object.assign({}, TYPO_DEFAULT);
+  applyTypo();
+}
+
+function pickRange(v){
+  RANGE = v;
+  $('#rangeLabel').textContent = RANGE_LABEL[v] || v;
+  closeDD();
+}
+
+let MINERU_OK = true;   // 由 /api/health 回填
+
+function applyMineruCapability(){
+  const el = document.getElementById('optMineru');
+  if(!el) return;
+  if(MINERU_OK){
+    el.classList.remove('disabled');
+    el.title = '';
+  }else{
+    el.classList.add('disabled');
+    el.title = '未检测到 .venv-mineru，按 README 装好精细解析后再选';
+  }
+}
+
+function pickParse(v){
+  if(v === 'mineru' && !MINERU_OK){
+    toast('精细解析未安装：需要 .venv-mineru 与 835MB 模型，见 README「可选：MinerU 精细解析」', 6000);
+    closeDD();
+    return;
+  }
+  PARSE = v;
+  $('#parseLabel').textContent = PARSE_LABEL[v] || v;
+  closeDD();
+}
+
+function kindsFor(range){
+  if(range === 'abstract') return ['abstract'];
+  // "*" 交给服务端解释为"除参考文献/致谢外的全部章节"，包括认不出名字的 other
+  if(range === 'all') return ['*'];
+  return ['abstract','introduction','related','method','experiment','other','conclusion'];
+}
+
+/* ---------- 模型提供方 ---------- */
+async function loadSettings(){
+  try{
+    SETTINGS = await api('/api/settings');
+    const p = SETTINGS.providers[SETTINGS.active] || {};
+    const warn = (p.backend !== 'ollama' && !p.has_key) ? '（缺密钥）' : '';
+    $('#modelLabel').textContent = (p.label || '本机') + warn;
+    $('#modelMenu').innerHTML = Object.entries(SETTINGS.providers).map(([k,v]) => `
+      <div class="${k===SETTINGS.active?'sel':''}" onclick="switchProvider('${escapeHtml(k).replace(/'/g,'&#39;')}')">
+        <span>${escapeHtml(v.label)}${k===SETTINGS.active?' ✓':''}</span>
+        <span style="margin-left:auto;font-size:11px;color:var(--dim)">
+          ${v.backend==='ollama' ? '本地' : (v.has_key ? '已配密钥' : '未配密钥')}</span>
+      </div>`).join('')
+      + `<div class="hint" onclick="openProviderModal('${escapeHtml(SETTINGS.active).replace(/'/g,'&#39;')}')"
+            style="cursor:pointer;color:var(--accent)">配置当前提供方（密钥 / 模型名）…</div>`;
+  }catch(e){}
+}
+
+async function switchProvider(name){
+  SETTINGS = await api('/api/settings', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({active:name})});
+  closeDD(); await loadSettings(); health();
+  const p = SETTINGS.providers[name] || {};
+  if(p.backend !== 'ollama' && !p.has_key) openProviderModal(name);
+}
+
+function openProviderModal(name){
+  const p = (SETTINGS && SETTINGS.providers[name]) || {};
+  $('#modalTitle').textContent = '配置模型提供方：' + (p.label || name);
+  $('#modalBody').innerHTML = `
+    <div class="row"><input id="pBase" placeholder="接口地址（OpenAI 兼容）" value="${escapeHtml(p.base_url||'')}"></div>
+    <div class="row"><input id="pModel" placeholder="模型名，如 deepseek-chat / doubao-seed-1-6" value="${escapeHtml(p.model||'')}"></div>
+    <div class="row"><input id="pKey" type="password" placeholder="API Key（只存本机 data/settings.json）" value=""></div>
+    <div style="color:var(--muted);font-size:12.5px;line-height:1.8;margin:8px 0 12px">
+      云端模式下论文正文会发送到对应服务商，本地推理的隐私保证不再成立。<br>
+      演示建议：本机模型讲"数据不出机"，云端模型只用于对比效果。
+    </div>
+    <button class="primary" onclick="saveProvider('${escapeHtml(name).replace(/'/g,'&#39;')}')">保存并测试</button>
+    <span id="pTest" style="margin-left:12px;color:var(--muted);font-size:12.5px"></span>`;
+  $('#mask').classList.add('show');
+}
+
+async function saveProvider(name){
+  $('#pTest').textContent = '保存中…';
+  const body = {name, base_url: $('#pBase').value.trim(), model: $('#pModel').value.trim()};
+  const key = $('#pKey').value.trim();
+  if(key) body.api_key = key;
+  await api('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body)});
+  await loadSettings();
+  const ok = await api('/api/health');
+  $('#pTest').textContent = ok.ok ? '连接正常' : '连接失败，检查地址/密钥/模型名';
+  $('#pTest').style.color = ok.ok ? 'var(--ok)' : 'var(--bad)';
+  health();
+}
+
+function toast(msg, ms=2200){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), ms);
+}
+async function api(url, opt={}){
+  const r = await fetch(url, opt);
+  const ct = r.headers.get('content-type') || '';
+  if (ct.includes('json')) return r.json();
+  return r.text();
+}
+function setBar(p){ $('#bar > i').style.width = Math.max(0, Math.min(1, p)) * 100 + '%'; }
+
+/* ---------- 健康检查 ---------- */
+async function health(){
+  try{
+    const h = await api('/api/health');
+    const dot = $('#dot');
+    dot.className = 'dot ' + (h.ok ? 'on' : 'off');
+    const who = h.label || h.model;
+    $('#modelTxt').textContent = h.ok
+      ? `${who} · 术语 ${h.terms} 条`
+      : `${who} 不可用`;
+    // 模型 ID 和接口地址不放在正文里，鼠标悬停才显示
+    $('#modelTxt').title = [h.model, h.base_url].filter(Boolean).join('\n');
+    // 精细解析是否可用，决定「解析」菜单里的档位能不能选
+    MINERU_OK = h.mineru !== false;
+    applyMineruCapability();
+  }catch(e){
+    $('#dot').className='dot off'; $('#modelTxt').textContent='服务异常';
+  }
+}
+
+/* ---------- 选文件 ---------- */
+$('#btnPick').onclick = () => $('#file').click();
+// 主按钮的原始内容（带图标），上传完要还原成它，不能只改 textContent
+const PICK_BTN_HTML = $('#btnPick').innerHTML;
+
+async function uploadPdf(f){
+  if(!f) return;
+  if(!/\.pdf$/i.test(f.name)) return toast('只支持 PDF 文件');
+  currentFile = f;
+  const btn = $('#btnPick');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="btn-label">上传中…</span>';
+  try{
+    const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), {method:'POST', body:f});
+    const j = await r.json();
+    if(j.error) throw new Error(j.error);
+    await start(j.path);
+  }catch(err){
+    toast('上传失败：' + err.message, 3500);
+  }finally{
+    btn.disabled = false;
+    btn.innerHTML = PICK_BTN_HTML;
+  }
+}
+
+$('#file').onchange = e => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';          // 允许重复选同一个文件
+  uploadPdf(f);
+};
+
+// 拖 PDF 到窗口任意位置即可导入
+(function initDrop(){
+  let depth = 0;
+  const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  window.addEventListener('dragenter', e => {
+    if(!hasFiles(e)) return;
+    e.preventDefault();
+    depth += 1;
+    document.body.classList.add('dropping');
+  });
+  window.addEventListener('dragover', e => { if(hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('dragleave', e => {
+    if(!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if(depth === 0) document.body.classList.remove('dropping');
+  });
+  window.addEventListener('drop', e => {
+    if(!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    document.body.classList.remove('dropping');
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) uploadPdf(f);
+  });
+})();
+
+async function start(path, force=false){
+  const kinds = kindsFor(RANGE);
+  const r = await api('/api/run', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({path, kinds, backend: PARSE, force})});
+  if(r.error){ toast(r.error, 3500); return; }
+  if(r.from_snapshot){
+    clearInterval(timer); timer = null;
+    await loadTaskById(r.task_id, '已秒开历史精读记录（未重新翻译）');
+    return;
+  }
+  task = {id:r.task_id, status:'running', progress:0, sections:[], stage:'解析', stage_index:1};
+  $('#center').innerHTML = '<div class="empty">正在解析 PDF…</div>';
+  $('#toc').innerHTML = ''; $('#right').innerHTML = '';
+  setBar(0.02);
+  clearInterval(timer); timer = setInterval(poll, 700);
+}
+
+async function loadTaskById(tid, tip){
+  const t = await api('/api/task/' + tid);
+  if(!t || t.error){ toast((t && t.error) || '加载失败', 3500); return; }
+  task = t;
+  $('#toc').dataset.sig = '';
+  $('#center').dataset.sig = '';
+  setBar(1);
+  renderToc(t);
+  renderRead(t, false);
+  renderRight(t);
+  if(tip) toast(tip, 2800);
+}
+
+function syncChatCtx(){
+  const ctx = document.getElementById('chatCtx');
+  if(!ctx) return;
+  ctx.textContent = task ? '· 已加载当前论文与总结' : '· 未打开论文，可自由提问';
+}
+
+function syncRerunBtn(){
+  syncChatCtx();
+  const b = document.getElementById('btnRerun');
+  if(!b) return;
+  const ok = !!(task && task.pdf);
+  b.classList.toggle('hide', !ok);
+  b.disabled = !!(task && (task.status === 'running' || task.status === 'queued'));
+}
+
+async function rerunCurrent(){
+  if(!task || !task.pdf) return toast('当前记录缺少原 PDF 路径，请重新选择 PDF');
+  if(!confirm('按当前模型与最新术语库重新解析并翻译这篇论文？')) return;
+  await start(task.pdf, true);
+}
+
+async function poll(){
+  if(!task) return;
+  const t = await api('/api/task/' + task.id);
+  if(t.error) return;
+  task = t;
+  syncRerunBtn();
+  setBar(t.progress || 0);
+  renderToc(t);
+  if(t.status === 'queued'){
+    // 云端模型没有显存限制，队列原因和本地不一样，别一律甩"8GB 显存"
+    const why = (t.backend === 'ollama' || !t.backend)
+      ? '本机只有一块 8GB 显存，同时跑两个会互相拖慢'
+      : '前面还有任务没结束（云端模型可并行 3 个）';
+    $('#center').innerHTML = `<div class="empty">已排队，前面还有任务在跑…<br>
+      <span style="font-size:12.5px">${why}</span><br>
+      <button onclick="forceStart()" style="margin-top:12px">强制立即开始</button></div>`;
+  }else if(t.status === 'running'){
+    // 还没解析出章节时给个占位；有了章节就完全交给 renderRead，
+    // 两边都往 #center 写会互相覆盖，最后卡在占位上
+    if(!t.sections || !t.sections.length){
+      $('#center').innerHTML = `<div class="empty">${escapeHtml(t.stage || '解析')}…</div>`;
+      return;
+    }
+    renderRead(t, true);
+  }else if(t.status === 'done'){
+    clearInterval(timer); timer = null; setBar(1);
+    renderRead(t, false); renderRight(t);
+    toast('处理完成，笔记已保存');
+  }else if(t.status === 'cancelled'){
+    clearInterval(timer); timer = null;
+    renderRead(t, false); renderRight(t);
+    toast('已停止，已译完的段落保留在页面上');
+  }else if(t.status === 'error'){
+    clearInterval(timer); timer = null;
+    $('#center').innerHTML = `<div class="empty">处理失败<br>
+      <span style="color:var(--bad)">${escapeHtml(t.error || '未知错误')}</span></div>`;
+  }
+}
+
+/* ---------- 渲染：章节列表 ---------- */
+function renderToc(t){
+  const box = $('#toc'); if(!t.sections || !t.sections.length) return;
+  const sig = t.sections.map(s => (s.paras||[]).some(p=>p.translation) ? 1 : 0).join('');
+  if(box.dataset.sig === sig) return;
+  box.dataset.sig = sig; box.innerHTML = '';
+  t.sections.forEach((s, i) => {
+    const done = (s.paras||[]).some(p => p.translation);
+    const it = el('div', 'toc-item' + (done ? ' done' : ''));
+    it.dataset.idx = i;
+    it.append(el('span','k', KIND_CN[s.kind] || s.kind));
+    it.append(el('span','t', s.title));
+    it.append(el('span','st' + (done ? ' on' : ''), ''));
+    it.title = `${s.title} · ${s.chars} 字 · ${done ? '已译' : '未译'}`;
+    it.onclick = () => {
+      document.querySelectorAll('.toc-item').forEach(x=>x.classList.remove('active'));
+      it.classList.add('active');
+      const card = document.getElementById('sec-' + i);
+      if(card) card.scrollIntoView({block:'start'});
+    };
+    box.append(it);
+  });
+}
+
+/* ---------- 渲染：正文对照 ---------- */
+function renderRead(t, streaming){
+  if(!t.sections || !t.sections.length) return;
+  const center = $('#center');
+  const paraDone = t.sections.reduce((n,s)=>n+(s.paras||[]).filter(p=>p.translation).length,0);
+  const paraAll = t.sections.reduce((n,s)=>n+(s.paras||[]).length,0);
+  const sig = [t.id || '', t.sections.length, streaming?1:0, t.status, paraDone, paraAll,
+               t.stage || '', Math.round((t.progress||0)*100), t.from_snapshot?1:0].join('|');
+  if(center.dataset.sig === sig) return;
+  center.dataset.sig = sig;
+  const keepY = center.scrollTop;
+  EQ_TEX = [];  // 每次重绘重置公式表，data-eq 下标才对得上
+
+  const diffHtml = difficultyBadge(t.difficulty, t.difficulty_note);
+  let html = `<div class="paper-title">${escapeHtml(t.title || '')}${diffHtml}</div>    <div class="paper-meta">${escapeHtml(t.pages || '—')} 页 · 解析 ${escapeHtml(t.backend || '—')} ·
+    ${t.sections.length} 章 · 段落 ${paraDone}/${paraAll} 已译</div>`;
+  if(t.progress_read){
+    const pr = t.progress_read;
+    html += `<div class="resume-bar" id="resumeBar" onclick="jumpToProgress()">
+      <span>上次读到「${escapeHtml(pr.section_title || ('第 ' + (pr.section_idx + 1) + ' 节'))}」
+        · 第 ${pr.page || '—'} 页 · ${Math.round((pr.percent || 0) * 100)}%</span>
+      <b>继续 →</b></div>`;
+  }
+  if(streaming){
+    html += `<div class="warnbox" style="display:flex;align-items:center;gap:12px">
+      <span style="flex:1">正在翻译（${escapeHtml(t.stage||'')}），已完成的段落可以先读。全文约 4~6 分钟。</span>
+      <button onclick="cancelTask()" >停止</button></div>`;
+  }else{
+    if(t.from_snapshot){
+      html += `<div class="warnbox" style="display:flex;align-items:center;gap:12px;
+        background:rgba(110,168,254,.08);border-color:rgba(110,168,254,.3);color:var(--text)">
+        <span style="flex:1">已从历史快照秒开${t.snapshot_stale ? '，可按需重译' : ''}</span>
+        ${t.pdf ? '<button onclick="rerunCurrent()" >重新解析翻译</button>' : ''}
+      </div>`;
+    }
+    // 只翻了部分章节时给出明确入口，不要让人以为"永远翻不完"
+    const bodySecs = t.sections.filter(s => !['references','acknowledg','front'].includes(s.kind));
+    const left = bodySecs.filter(s => !(s.paras || []).some(p => p.translation)).length;
+    if(left > 0){
+      html += `<div class="warnbox" style="display:flex;align-items:center;gap:12px">
+        <span style="flex:1">还有 <b>${left}</b> 节正文没有翻译（当前只翻了部分章节）。</span>
+        <button onclick="retranslate()" >继续翻译剩余 ${left} 节</button></div>`;
+    }
+  }
+  t.sections.forEach((s, i) => {
+    const paras = s.paras || [];
+    const translated = paras.some(p => p.translation);
+    if(!translated && streaming) return;
+    const rate = s.term_rate;
+    const head = `<div class="card-h">
+        <span class="k">${KIND_CN[s.kind] || s.kind}</span>
+        <span>${escapeHtml(s.title)}</span>
+        ${rate !== null && rate !== undefined
+          ? `<span class="rate">一致率 ${(rate*100).toFixed(0)}%${
+              s.violations ? ` · 违例 ${s.violations}` : ''} · ${paras.length} 段 · ${(s.seconds||0).toFixed(1)}s${
+              s.cache_hits ? ` · 缓存 ${s.cache_hits}` : ''}</span>`
+          : ''}
+      </div>`;
+    const paraBlock = (p) => `
+      <div class="para">
+        <div class="pno">第 <b>${p.page}</b> 页${p.cached ? '<span class="cached">缓存</span>' : ''}${
+          p.aligned === false ? '<span style="color:var(--warn)"> · 未按段对齐</span>' : ''}<button class="mark-btn" onclick="markProgress(${i}, ${p.page})"
+          title="把阅读进度记到这一段，下次打开直接跳这里">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2.4" stroke-linecap="round"><path d="M5 12h13"/><path d="m12 5 7 7-7 7"/></svg>
+          记到这里</button></div>
+        <div class="src">${escapeHtml(p.source)}</div>
+        ${p.translation ? `<div class="dst">${escapeHtml(p.translation)}</div>` : ''}
+      </div>`;
+
+    // MinerU 给的是带 rowspan/colspan 的 HTML，直接渲染比拍平的二维数组准
+    // 快速档拿不到表格结构，只能按原页裁图显示
+    const tableBlock = (t) => {
+      if(!t.html && !(t.rows || []).length){
+        return t.url ? `<div class="tblwrap"><img src="${t.url}" loading="lazy"
+          style="max-width:100%;background:#fff;border-radius:4px;cursor:zoom-in"
+          onclick="zoomImg('${t.url}')">
+          <div class="pno">第 ${t.page} 页 · 表格（原图，快速档不解析表格结构）</div></div>` : '';
+      }
+      const inner = t.html
+        ? sanitizeTableHtml(t.html)
+        : (t.rows || []).map((r, ri) => `<tr>${
+            (r || []).map(c => ri === 0 ? `<th>${escapeHtml(c)}</th>` : `<td>${escapeHtml(c)}</td>`).join('')
+          }</tr>`).join('');
+      return `<div class="tblwrap"><table class="tbl">${inner}</table>
+        <div class="pno">第 ${t.page} 页 · 表格（原文结构，未翻译）</div></div>`;
+    };
+
+    const figureBlock = (f) => f.url ? `
+      <figure class="inline-fig">
+        <img src="${f.url}" loading="lazy" onclick="zoomImg('${f.url}')">
+        <figcaption>第 ${f.page} 页 · ${escapeHtml(f.caption || '插图（点击放大）')}</figcaption>
+      </figure>` : '';
+
+    const formulaBlock = (x) => {
+      // 有 LaTeX 就用 KaTeX 渲染（可选中、可缩放），原图作为对照保留
+      let idx = -1;
+      if(x.latex){ EQ_TEX.push(x.latex); idx = EQ_TEX.length - 1; }
+      return `<div class="formula">
+        ${idx >= 0 ? `<div class="eq-render" data-eq="${idx}"></div>` : ''}
+        ${x.url ? `<img src="${x.url}" loading="lazy" onclick="zoomImg('${x.url}')">` : ''}
+        ${idx < 0 && x.latex ? `<code>${escapeHtml(x.latex)}</code>` : ''}
+        <div class="pno">第 ${x.page} 页 · 公式${idx >= 0 && x.url ? '（上为渲染，下为原图）' : ''}</div>
+      </div>`;
+    };
+
+    // 没有 flow 时的降级路径：段落 + 章节末尾的表格/插图
+    const tables = (s.tables || []).map(tableBlock).join('');
+    const figs = (s.figures || []).length
+      ? `<div class="figs">${s.figures.map(figureBlock).join('')}</div>` : '';
+    const snaps = (s.page_images || []).length ? `
+      <details class="pages"><summary>查看原文页（${s.page_images.length} 页，含矢量图表）</summary>
+        ${s.page_images.map(p => `<img src="${p.url}" loading="lazy">
+          <div class="pno">第 ${p.page} 页</div>`).join('')}
+      </details>` : '';
+
+    // 有 flow 就按版面顺序混排（表格/插图/公式回原位）；没有就退回"段落 + 末尾图表"
+    let body;
+    if((s.flow || []).length){
+      body = s.flow.map(it => {
+        if(it.type === 'text') return paraBlock(paras[it.para] || {page: s.page, source: '', translation: ''});
+        if(it.type === 'table') return tableBlock(it);
+        if(it.type === 'figure') return figureBlock(it);
+        if(it.type === 'formula') return formulaBlock(it);
+        return '';
+      }).join('');
+    }else{
+      body = paras.map(paraBlock).join('') + tables + figs;
+    }
+
+    html += `<div class="card" id="sec-${i}">${head}<div class="card-b">${
+      body || '<div class="src" style="color:var(--dim)">（本段未翻译）</div>'}${snaps}</div></div>`;
+  });
+  center.innerHTML = html;
+  center.scrollTop = keepY;
+
+  // 公式渲染：KaTeX 本地包，失败就退回 LaTeX 源码（不至于白屏）
+  center.querySelectorAll('.eq-render').forEach(el => {
+    const tex = EQ_TEX[Number(el.dataset.eq)];
+    if(!tex) return;
+    el.classList.add('eq-clickable');
+    el.title = '点击解读这个公式';
+    el.onclick = () => explainFormula(tex, el);
+    if(window.katex){
+      try{ katex.render(tex, el, {displayMode:true, throwOnError:false, strict:false}); return; }
+      catch(e){ /* 落到下面的源码显示 */ }
+    }
+    const code = document.createElement('code');
+    code.textContent = tex;
+    code.onclick = () => explainFormula(tex, el);
+    el.replaceWith(code);
+  });
+  // 上次读到哪：有记录就自动滚过去，并在顶部留个「继续」提示
+  const pr = t.progress_read;
+  if(pr && !location.hash && pr.section_idx !== undefined){
+    setTimeout(() => {
+      const card = document.getElementById('sec-' + pr.section_idx);
+      if(card) card.scrollIntoView({block:'start'});
+      const bar = document.getElementById('resumeBar');
+      if(bar) bar.classList.add('show');
+    }, 420);
+  }
+
+  // 支持 #sec-5 这类锚点：内容渲染完再滚，否则浏览器找不到节点
+  // 延迟一拍是必要的：插图是懒加载，加载后高度变化会把滚动位置顶走
+  if(location.hash){
+    setTimeout(() => {
+      const target = document.querySelector(location.hash);
+      if(target) target.scrollIntoView({block:'start'});
+    }, 400);
+  }
+}
+
+function zoomImg(url){
+  let box = document.getElementById('zoomBox');
+  if(!box){
+    box = document.createElement('div');
+    box.id = 'zoomBox'; box.className = 'zoom';
+    box.onclick = () => box.classList.remove('show');
+    box.innerHTML = '<img id="zoomImg">';
+    document.body.appendChild(box);
+  }
+  document.getElementById('zoomImg').src = url;
+  box.classList.add('show');
+}
+
+async function forceStart(){
+  if(!task) return;
+  const r = await api('/api/task/' + task.id + '/force', {method:'POST'});
+  if(r.error) return toast(r.error);
+  toast('已插队，马上开始');
+  poll();
+}
+
+async function cancelTask(){
+  if(!task) return;
+  await api('/api/task/' + task.id + '/cancel', {method:'POST'});
+  toast('已暂停，已译部分保留；点「继续翻译」接着跑');
+}
+
+async function retranslate(){
+  if(!task) return;
+  const r = await api('/api/retranslate', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({task_id: task.id})});
+  if(r.error) return toast(r.error);
+  toast('继续翻译，已完成的部分走缓存，只花没翻过的');
+  if(!timer) timer = setInterval(poll, 1200);
+  poll();
+}
+
+/* ---------- 渲染：右栏要素 ---------- */
+function renderRight(t){
+  const right = $('#right');
+  const e = t.elements; if(!e) return;
+  const f = e.fields || {};
+  const rep = e.report || {};
+  const list = v => Array.isArray(v) && v.length
+    ? '<ul>' + v.map(x => `<li>${escapeHtml(typeof x === 'string' ? x : JSON.stringify(x))}</li>`).join('') + '</ul>'
+    : '<span style="color:var(--dim)">—</span>';
+
+  let html = `<div class="panel-block">
+    <h3>AI 总结</h3>
+    <div style="margin-bottom:9px">
+      <button onclick="genSummary()" id="btnSum">${t.summary ? '重新生成总结' : '生成整篇总结'}</button>
+    </div>
+    <div class="note-md" id="sumView">${
+      t.summary ? mdToHtml(t.summary)
+                : '<span style="color:var(--dim);font-size:12.5px">按审稿人视角输出八节：三十秒版 / 问题定位 / 方法与思路 / 创新点真伪 / 实验与证据 / 局限与不足 / 跟进方向 / 不确定的地方，每节不少于 300 字。</span>'
+    }</div>
+  </div>
+  <div class="panel-block">
+    <h3>质量</h3>
+    <span class="chip ${rep.hit_rate >= 0.9 ? 'ok' : 'bad'}">证据命中 ${(rep.hit_rate*100||0).toFixed(0)}%</span>
+    <span class="chip">${rep.evidence_verified}/${rep.evidence_total} 条</span>
+    <span class="chip">${(rep.fields||[]).length} 字段</span>
+    <div style="margin-top:8px;color:var(--dim);font-size:11.5px">
+      ${Object.entries(t.timings||{}).map(([k,v])=>`${k} ${v.toFixed(1)}s`).join(' · ')}
+    </div>
+  </div>
+  <div class="panel-block"><h3>一句话总结</h3>
+    <div class="field"><div class="fv">${escapeHtml(f.research_question || '—')}</div></div>
+    <div class="field"><div class="fl">前人不足</div>
+      <div class="fv">${escapeHtml(f.gap || '—')}</div></div>
+  </div>
+  <div class="panel-block"><h3>方法要点</h3><div class="field">${list(f.method)}</div></div>
+  <div class="panel-block"><h3>数据与指标</h3>
+    <div class="field"><div class="fl">数据集</div><div class="fv">${list(f.dataset)}</div></div>
+    <div class="field"><div class="fl">指标</div><div class="fv">${list(f.metrics)}</div></div>
+    <div class="field"><div class="fl">关键数字</div>
+      ${Array.isArray(f.key_results) && f.key_results.length
+        ? f.key_results.map(k => `<div class="fv">· ${escapeHtml(k.metric||'')}：<b>${escapeHtml(String(k.value||''))}</b>${k.baseline?`（对比 ${escapeHtml(k.baseline)}）`:''}</div>`).join('')
+        : '<span style="color:var(--dim)">—</span>'}
+    </div>
+  </div>
+  <div class="panel-block"><h3>创新点</h3><div class="field">${list(f.novelty)}</div></div>
+  <div class="panel-block"><h3>局限与疑问</h3><div class="field">${list(f.limitations)}</div></div>
+  <div class="panel-block"><h3>原文依据</h3>
+    ${(e.evidence||[]).map(ev => `<div class="ev"><b>${escapeHtml(ev.field)}</b> ${ev.verified?'<span class="chip ok">已回查</span>':'<span class="chip bad">未命中</span>'}<br>${escapeHtml(ev.quote)}</div>`).join('') || '<span style="color:var(--dim)">—</span>'}
+  </div>
+  <div class="panel-block"><h3>笔记</h3>
+    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+      <button onclick="toggleEditNote()" id="btnEditNote">编辑笔记</button>
+      <button onclick="downloadNote()">导出 .md</button>
+      <button onclick="copyNote()">复制全文</button>
+    </div>
+    <div class="note-md" id="noteView">${mdToHtml(t.note_md || '')}</div>
+    <div id="noteEditor" class="hide" style="margin-top:8px">
+      <textarea id="noteArea" oninput="previewNoteEdit()" style="width:100%;height:230px;font-family:ui-monospace,Consolas,monospace;
+        font-size:12.5px;line-height:1.75"></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="primary" onclick="saveNote()">保存笔记（覆盖原文）</button>
+        <button onclick="toggleEditNote()">取消</button>
+      </div>
+    </div>
+  </div>
+  <div class="panel-block"><h3>我的批注（独立保存，导出时附在末尾）</h3>
+    <textarea id="annoArea" placeholder="读的时候想到什么写在这里，会跟笔记一起导出"
+      style="width:100%;height:110px;font-size:13px;line-height:1.7"></textarea>
+    <div style="margin-top:8px"><button onclick="saveAnno()">保存批注</button></div>
+  </div>`;
+  right.innerHTML = html;
+  if(t.note_id){
+    api('/api/note/' + t.note_id).then(n => {
+      if(!n || n.error) return;
+      if(typeof n.note_md === 'string' && n.note_md !== task.note_md){
+        task.note_md = n.note_md;
+        if($('#noteView')) $('#noteView').innerHTML = mdToHtml(n.note_md);
+      }
+      if(n.user_note && $('#annoArea')) $('#annoArea').value = n.user_note;
+    }).catch(()=>{});
+  }
+}
+
+async function genSummary(){
+  if(!task) return toast('先处理一篇论文');
+  const btn = $('#btnSum');
+  btn.disabled = true; btn.textContent = '总结中…';
+  const view = $('#sumView');
+  if(view) view.innerHTML = '<span style="color:var(--muted);font-size:12.5px">正在生成八节拆解…</span>';
+
+  // 八节是并发生成的，轮询拿进度，让用户看到"3/8"而不是干等
+  let alive = true;
+  const tick = setInterval(async () => {
+    if(!alive || !task) return;
+    const t = await api('/api/task/' + task.id).catch(() => null);
+    if(t && t.stage && t.stage.startsWith('总结')){
+      btn.textContent = t.stage + '…';
+      if(view) view.innerHTML = `<span style="color:var(--muted);font-size:12.5px">${escapeHtml(t.stage)}，并行生成中…</span>`;
+    }
+  }, 2000);
+
+  let r = {};
+  try{
+    r = await api('/api/summary', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({task_id: task.id})});
+  }finally{
+    alive = false; clearInterval(tick);
+    btn.disabled = false; btn.textContent = '重新生成总结';
+  }
+  if(r.error){ toast(r.error, 5000); if(view) view.innerHTML = ''; return; }
+  task.summary = r.summary;
+  if(view) view.innerHTML = mdToHtml(r.summary);
+}
+
+function previewNoteEdit(){
+  const area = $('#noteArea'), v = $('#noteView');
+  if(area && v) v.innerHTML = mdToHtml(area.value);
+}
+
+function toggleEditNote(){
+  const ed = $('#noteEditor'), v = $('#noteView'), btn = $('#btnEditNote');
+  if(!ed) return;
+  if(ed.classList.contains('hide')){
+    ed.classList.remove('hide');
+    $('#noteArea').value = task.note_md || '';
+    if(v) v.innerHTML = mdToHtml(task.note_md || '');
+    btn.textContent = '收起编辑';
+  }else{
+    ed.classList.add('hide');
+    if(v) v.innerHTML = mdToHtml(task.note_md || '');
+    btn.textContent = '编辑笔记';
+  }
+}
+
+async function saveNote(){
+  if(!task || !task.note_id) return toast('还没有笔记');
+  const md = $('#noteArea').value;
+  const r = await api('/api/note/' + task.note_id, {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({note_md: md})});
+  if(r && r.ok){
+    task.note_md = md;
+    $('#noteView').innerHTML = mdToHtml(md);
+    toggleEditNote(); toast('笔记已保存');
+  }else{ toast('保存失败' + (r && r.error ? '：' + r.error : '')); }
+}
+
+async function saveAnno(){
+  if(!task || !task.note_id) return toast('还没有笔记');
+  const v = $('#annoArea').value;
+  const r = await api('/api/note/' + task.note_id, {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({user_note: v})});
+  toast(r && r.ok ? '批注已保存' : ('保存失败' + (r && r.error ? '：' + r.error : '')));
+}
+
+// 导出走服务端下载：前端 blob + a.click() 在部分 Chrome 配置下只弹"另存为"却存成空文件
+async function downloadNote(){
+  if(!task || !task.note_id) return toast('还没有笔记可导出');
+  // 导出前把正在编辑的笔记正文和批注一并落库，确保导出内容与页面所见完全一致
+  const payload = {};
+  const ed = $('#noteEditor'), area = $('#noteArea');
+  if(ed && !ed.classList.contains('hide') && area){
+    payload.note_md = area.value;
+    task.note_md = area.value;
+    if($('#noteView')) $('#noteView').innerHTML = mdToHtml(area.value);
+  }
+  if($('#annoArea')){
+    payload.user_note = $('#annoArea').value;
+  }
+  if(Object.keys(payload).length){
+    try{
+      const r = await api('/api/note/' + task.note_id, {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(payload)});
+      if(!r || !r.ok) toast('保存失败，导出内容可能不是最新');
+    }catch(e){
+      toast('保存失败，导出内容可能不是最新');
+    }
+  }
+  location.href = '/api/note/' + task.note_id + '/export?t=' + Date.now();
+}
+
+async function copyNote(){
+  if(!task || !task.note_md) return toast('还没有笔记');
+  const anno = ($('#annoArea') && $('#annoArea').value.trim()) || '';
+  const body = task.note_md + (anno ? '\n\n## 我的批注\n\n' + anno + '\n' : '');
+  copyText(body);
+}
+
+function copyText(t){
+  navigator.clipboard.writeText(t)
+    .then(() => toast('已复制到剪贴板'))
+    .catch(() => toast('复制失败，请手动选中'));
+}
+
+function escapeHtml(s){
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function sanitizeTableHtml(raw){
+  try{
+    const doc = new DOMParser().parseFromString(String(raw || ''), 'text/html');
+    const trs = doc.querySelectorAll('tr');
+    if(!trs.length) return '';
+    return [...trs].map(tr => {
+      const cells = [...tr.querySelectorAll('th,td')].map(c => {
+        const tag = c.tagName.toLowerCase() === 'th' ? 'th' : 'td';
+        const rs = parseInt(c.getAttribute('rowspan') || '', 10);
+        const cs = parseInt(c.getAttribute('colspan') || '', 10);
+        const attrs = (rs > 1 ? ` rowspan="${rs}"` : '') + (cs > 1 ? ` colspan="${cs}"` : '');
+        return `<${tag}${attrs}>${escapeHtml(c.textContent)}</${tag}>`;
+      }).join('');
+      return `<tr>${cells}</tr>`;
+    }).join('');
+  }catch(e){
+    return '';
+  }
+}
+function mdToHtml(md){
+  // 逐行处理：标题 / 无序列表 / 有序列表 / 段落，各走各的标签。
+  // 以前把空行换成 <br><br>，模型写一大段时整屏就是一坨，没有段间距。
+  const lines = escapeHtml(md).replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let para = [], list = null;
+
+  const flushPara = () => {
+    if(para.length){ out.push('<p>' + para.join('<br>') + '</p>'); para = []; }
+  };
+  const flushList = () => {
+    if(list){
+      out.push('<' + list.tag + '>' + list.items.map(i => '<li>' + i + '</li>').join('') + '</' + list.tag + '>');
+      list = null;
+    }
+  };
+
+  for(const raw of lines){
+    const line = raw.trim();
+    if(!line){ flushPara(); flushList(); continue; }
+
+    const h = line.match(/^(#{1,4})\s+(.+)$/);
+    if(h){
+      flushPara(); flushList();
+      const lv = Math.min(h[1].length, 3);
+      out.push('<h' + lv + '>' + h[2] + '</h' + lv + '>');
+      continue;
+    }
+
+    const ul = line.match(/^[-*]\s+(.+)$/);
+    if(ul){
+      flushPara();
+      if(!list || list.tag !== 'ul'){ flushList(); list = {tag:'ul', items:[]}; }
+      list.items.push(ul[1]);
+      continue;
+    }
+
+    const ol = line.match(/^\d+[.)]\s+(.+)$/);
+    if(ol){
+      flushPara();
+      if(!list || list.tag !== 'ol'){ flushList(); list = {tag:'ol', items:[]}; }
+      list.items.push(ol[1]);
+      continue;
+    }
+
+    flushList();
+    para.push(line);
+  }
+  flushPara(); flushList();
+
+  return out.join('')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
+/* ---------- 三栏宽度拖拽 ---------- */
+(function initSplit(){
+  const main = document.getElementById('main');
+  if(!main) return;
+  const MIN = 170;          // 最窄
+  const saved = JSON.parse(localStorage.getItem('pr_cols') || '{}');
+  // 存下来的宽度要按当前窗口重新夹一次，否则换小窗口会挤成一条缝
+  const fit = () => {
+    const avail = main.clientWidth - 10;
+    let lw = saved.lw || 252;
+    let rw = saved.rw || 392;
+    if (window.innerWidth <= 1000) rw = 0;      // 窄屏右栏已折叠
+    if (window.innerWidth <= 780) lw = 0;       // 更窄时左栏也折叠
+    const minCenter = 380;
+    if (lw + rw + minCenter > avail) {
+      const ratio = Math.max(0.35, (avail - minCenter) / (lw + rw));
+      lw = Math.round(lw * ratio);
+      rw = Math.round(rw * ratio);
+    }
+    if (lw) document.documentElement.style.setProperty('--lw', Math.max(170, lw) + 'px');
+    if (rw) document.documentElement.style.setProperty('--rw', Math.max(170, rw) + 'px');
+  };
+  fit();
+
+  const clamp = (v, side) => {
+    // 两边加起来不能把中间挤没：中间至少留 360px
+    const total = main.clientWidth - 10;
+    const other = side === 'left'
+      ? parseInt(getComputedStyle(main).getPropertyValue('--rw')) || 390
+      : parseInt(getComputedStyle(main).getPropertyValue('--lw')) || 250;
+    return Math.max(MIN, Math.min(v, total - other - 360));
+  };
+
+  document.querySelectorAll('.split').forEach(bar => {
+    bar.addEventListener('mousedown', e => {
+      e.preventDefault();
+      const side = bar.dataset.side;
+      const startX = e.clientX;
+      const prop = side === 'left' ? '--lw' : '--rw';
+      const startW = parseInt(getComputedStyle(main).getPropertyValue(prop)) || (side === 'left' ? 250 : 390);
+      bar.classList.add('dragging');
+      document.body.classList.add('resizing');
+
+      const move = ev => {
+        const delta = side === 'left' ? (ev.clientX - startX) : (startX - ev.clientX);
+        const w = clamp(startW + delta, side);
+        document.documentElement.style.setProperty(prop, w + 'px');
+      };
+      const up = () => {
+        bar.classList.remove('dragging');
+        document.body.classList.remove('resizing');
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        const lw = parseInt(getComputedStyle(main).getPropertyValue('--lw')) || 250;
+        const rw = parseInt(getComputedStyle(main).getPropertyValue('--rw')) || 390;
+        localStorage.setItem('pr_cols', JSON.stringify({lw, rw}));
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+  });
+
+  // 窗口变窄时把两栏拉回来，别把中间挤没
+  window.addEventListener('resize', () => {
+    const lw = parseInt(getComputedStyle(main).getPropertyValue('--lw')) || 250;
+    const rw = parseInt(getComputedStyle(main).getPropertyValue('--rw')) || 390;
+    if(lw + rw + 360 > main.clientWidth - 10){
+      const ratio = (main.clientWidth - 10 - 360) / (lw + rw);
+      document.documentElement.style.setProperty('--lw', Math.max(MIN, Math.round(lw * ratio)) + 'px');
+      document.documentElement.style.setProperty('--rw', Math.max(MIN, Math.round(rw * ratio)) + 'px');
+    }
+  });
+})();
+
+/* ---------- 公式解读 ---------- */
+async function explainFormula(tex, el){
+  const card = el && (el.closest('.card-b') || el.closest('.card'));
+  // 带上公式所在卡片的正文当上下文，模型才知道这篇论文里符号指什么
+  const ctx = (card ? card.innerText : '').slice(0, 1200);
+  $('#modalTitle').textContent = '公式解读';
+  $('#modalBody').innerHTML = `
+    <div style="background:#11151b;border:1px solid var(--line);border-radius:8px;
+      padding:12px;margin-bottom:14px;overflow-x:auto">
+      <div id="eqPreview"></div>
+    </div>
+    <div id="eqExp" style="color:var(--muted);font-size:13px">正在解读…（约 5~15 秒）</div>`;
+  $('#mask').classList.add('show');
+
+  const pv = $('#eqPreview');
+  if(window.katex){
+    try{ katex.render(tex, pv, {displayMode:true, throwOnError:false, strict:false}); }
+    catch(e){ pv.textContent = tex; }
+  }else{
+    pv.textContent = tex;
+  }
+
+  const box = $('#eqExp');
+  let r = {};
+  try{
+    r = await api('/api/formula/explain', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({latex: tex, context: ctx})});
+  }catch(err){
+    box.innerHTML = `<span style="color:var(--bad)">请求失败：${escapeHtml(String(err))}</span>`;
+    return;
+  }
+  if(r.error){
+    box.innerHTML = `<span style="color:var(--bad)">${escapeHtml(r.error)}</span>`;
+    return;
+  }
+  box.className = 'note-md';
+  box.style.color = '';
+  box.innerHTML = mdToHtml(r.explain || '');
+}
+
+/* ---------- 难度标注 ---------- */
+const DIFF_LABELS = {1: '入门', 2: '偏易', 3: '中等', 4: '偏难', 5: '很难'};
+
+function difficultyBadge(level, reason){
+  const lv = Math.max(0, Math.min(5, Number(level) || 0));
+  if(!lv){
+    return `<button class="diff-badge unset" onclick="pickDifficulty()" title="AI 还没评出难度，点一下自己标">难度未标注</button>`;
+  }
+  return `<button class="diff-badge lv${lv}" onclick="pickDifficulty()" title="${escapeHtml(reason || '点击修改')}">难度 ${lv} · ${DIFF_LABELS[lv]}</button>`;
+}
+
+function pickDifficulty(noteId){
+  const nid = noteId || (task && task.note_id);
+  if(!nid) return toast('这篇还没有生成笔记，等流程跑完再标');
+  const cur = noteId ? 0 : (task.difficulty || 0);
+  const reason = noteId ? '' : (task.difficulty_note || '');
+  $('#modalTitle').textContent = '标注阅读难度';
+  $('#modalBody').innerHTML = `
+    <div style="color:var(--muted);font-size:12.5px;line-height:1.9;margin-bottom:14px">
+      难度指「读懂需要多少前置知识」，AI 先给一版，你更了解自己，可以改。<br>
+      ${reason ? `AI 的理由：${escapeHtml(reason)}` : ''}
+    </div>
+    <div class="diff-picker">
+      ${[1,2,3,4,5].map(l => `<button class="diff-opt${cur === l ? ' sel' : ''}"
+        onclick="setDifficulty(${l}, ${nid})"><b>${l}</b><span>${DIFF_LABELS[l]}</span></button>`).join('')}
+    </div>
+    <div style="margin-top:16px;display:flex;gap:8px">
+      <button onclick="setDifficulty(0, ${nid})">清除标注</button>
+      <span style="flex:1"></span>
+      <button onclick="document.getElementById('mask').classList.remove('show')">取消</button>
+    </div>`;
+  $('#mask').classList.add('show');
+}
+
+async function setDifficulty(level, nid){
+  const id = nid || (task && task.note_id);
+  if(!id) return;
+  const r = await api('/api/note/' + id + '/difficulty', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({level})});
+  if(r.error) return toast(r.error);
+  const same = task && String(task.note_id) === String(id);
+  if(same){
+    task.difficulty = level;
+    task.difficulty_note = level ? '用户手动标注' : '';
+  }
+  $('#mask').classList.remove('show');
+  if(nid){
+    await renderNotesModal();            // 从历史笔记里改的：刷新列表
+  }else if(same){
+    // 直接换掉标题旁那个徽章，避免整页重绘
+    const badge = document.querySelector('.paper-title .diff-badge');
+    if(badge) badge.outerHTML = difficultyBadge(level, task.difficulty_note);
+  }
+  toast(level ? `已标为 ${level} · ${DIFF_LABELS[level]}` : '已清除难度标注');
+}
+
+/* ---------- 阅读进度 ---------- */
+async function markProgress(idx, page){
+  if(!task) return;
+  const r = await api('/api/progress', {method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({task_id: task.id, section_idx: idx, page: page})});
+  if(r.error) return toast(r.error);
+  task.progress_read = {section_idx: idx, page, percent: r.percent};
+  const bar = document.getElementById('resumeBar');
+  if(bar) bar.classList.add('show');
+  toast(`进度记到第 ${page} 页（${Math.round((r.percent || 0) * 100)}%），下次打开直接跳这里`);
+}
+
+function jumpToProgress(){
+  const pr = task && task.progress_read;
+  if(!pr) return;
+  const card = document.getElementById('sec-' + pr.section_idx);
+  if(card) card.scrollIntoView({block:'start', behavior:'smooth'});
+}
+
+/* ---------- 打卡日历 ---------- */
+let CAL = { data: null, view: 'year', month: '' };
+
+async function openCalendar(){
+  document.querySelector('.modal').classList.add('cal');   // 日历需要更高的弹窗
+  $('#modalTitle').textContent = '打卡日历';
+  $('#modalBody').innerHTML = '<div style="color:var(--muted);padding:20px 0">加载中…</div>';
+  $('#mask').classList.add('show');
+  CAL.data = (await api('/api/checkin?weeks=53')) || {};
+  CAL.month = (CAL.data.end || new Date().toISOString().slice(0, 10)).slice(0, 7);
+  if(location.search.includes('cal=month')) CAL.view = 'month';   // 支持 /?cal=month 直达月视图
+  renderCalendar();
+}
+
+function calSwitchView(v){ CAL.view = v; renderCalendar(); }
+
+function calShiftMonth(delta){
+  const [y, m] = CAL.month.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  CAL.month = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  renderCalendar();
+}
+
+async function calSync(){
+  const r = await api('/api/checkin/sync', {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: '{}'});
+  toast(`已从历史笔记补录 ${(r && r.added) || 0} 条记录`);
+  CAL.data = (await api('/api/checkin?weeks=53')) || {};
+  renderCalendar();
+}
+
+const CAL_LEVEL = n => (!n ? 0 : n >= 5 ? 4 : n >= 3 ? 3 : n >= 2 ? 2 : 1);
+
+function calYearGrid(){
+  const days = CAL.data.days || {};
+  const end = new Date((CAL.data.end || new Date().toISOString().slice(0, 10)) + 'T00:00:00');
+  const start = new Date((CAL.data.start || CAL.data.end) + 'T00:00:00');
+  const cursor = new Date(start);
+  cursor.setDate(cursor.getDate() - ((cursor.getDay() + 6) % 7));   // 回到周一
+
+  const cols = [];
+  const months = [];
+  let lastMonth = -1;
+  while(cursor <= end){
+    const col = [];
+    for(let r = 0; r < 7; r++){
+      const iso = cursor.toISOString().slice(0, 10);
+      col.push({ iso, date: new Date(cursor), info: days[iso] || null });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    if(col[0].date.getMonth() !== lastMonth){
+      lastMonth = col[0].date.getMonth();
+      months.push({ col: cols.length, label: (lastMonth + 1) + '月' });
+    }
+    cols.push(col);
+  }
+
+  const todayIso = end.toISOString().slice(0, 10);
+  const cells = cols.map(col => col.map(c => {
+    const lv = CAL_LEVEL(c.info ? c.info.count : 0);
+    const tip = c.info
+      ? `${c.iso} · 阅读 ${c.info.count} 次 · ${(c.info.papers || []).join('、')}`
+      : `${c.iso} · 没有记录`;
+    return `<div class="cal-cell l${lv}${c.iso === todayIso ? ' today' : ''}"
+      title="${escapeHtml(tip)}" onclick="showDayDetail('${c.iso}')"></div>`;
+  }).join('')).join('');
+
+  const monthRow = cols.map((_, i) => {
+    const m = months.find(x => x.col === i);
+    return `<div class="cal-month">${m ? m.label : ''}</div>`;
+  }).join('');
+
+  return `<div class="cal-wrap">
+      <div class="cal-weekdays">
+        <span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span>
+      </div>
+      <div class="cal-main">
+        <div class="cal-months">${monthRow}</div>
+        <div class="cal-grid">${cells}</div>
+      </div>
+    </div>
+    <div class="cal-legend">
+      <span>少</span><i class="cal-cell l0"></i><i class="cal-cell l1"></i>
+      <i class="cal-cell l2"></i><i class="cal-cell l3"></i><i class="cal-cell l4"></i><span>多</span>
+    </div>`;
+}
+
+function calMonthGrid(){
+  const days = CAL.data.days || {};
+  const [y, m] = CAL.month.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const pad = (first.getDay() + 6) % 7;          // 周一开头
+  const total = new Date(y, m, 0).getDate();
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  let cells = '';
+  for(let i = 0; i < pad; i++) cells += '<div class="mcell blank"></div>';
+  let marked = 0;
+  for(let d = 1; d <= total; d++){
+    const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const info = days[iso];
+    if(info) marked += 1;
+    const lv = CAL_LEVEL(info ? info.count : 0);
+    const tip = info ? `${iso} · 阅读 ${info.count} 次` : `${iso} · 没有记录`;
+    cells += `<div class="mcell l${lv}${iso === todayIso ? ' today' : ''}"
+      title="${escapeHtml(tip)}" onclick="showDayDetail('${iso}')">
+      <span class="dnum">${d}</span>
+      ${info ? `<span class="dcnt">${info.count}</span>` : ''}
+    </div>`;
+  }
+
+  return `<div class="mcal-head">
+      <button onclick="calShiftMonth(-1)" title="上个月">‹</button>
+      <b>${y} 年 ${m} 月</b>
+      <span style="flex:1"></span>
+      <span class="mcal-sum">本月打卡 ${marked} 天</span>
+      <button onclick="calShiftMonth(1)" title="下个月">›</button>
+    </div>
+    <div class="mgrid-head">${['一','二','三','四','五','六','日']
+      .map(x => `<div>${x}</div>`).join('')}</div>
+    <div class="mgrid">${cells}</div>`;
+}
+
+function renderCalendar(){
+  const d = CAL.data || {};
+  const st = d.stats || {};
+  const body = CAL.view === 'year' ? calYearGrid() : calMonthGrid();
+  $('#modalBody').innerHTML = `
+    <div class="cal-bar">
+      <div class="seg cal-seg">
+        <button class="${CAL.view === 'year' ? 'on' : ''}" onclick="calSwitchView('year')">年视图</button>
+        <button class="${CAL.view === 'month' ? 'on' : ''}" onclick="calSwitchView('month')">月视图</button>
+      </div>
+      <span style="flex:1"></span>
+      <button onclick="calSync()" title="把历史笔记补录成打卡记录">同步历史笔记</button>
+    </div>
+    <div class="cal-stats">
+      <div class="cal-stat"><b>${st.streak || 0}</b><span>当前连续</span></div>
+      <div class="cal-stat"><b>${st.longest || 0}</b><span>最长连续</span></div>
+      <div class="cal-stat"><b>${st.month_days || 0}</b><span>本月天数</span></div>
+      <div class="cal-stat"><b>${st.total_days || 0}</b><span>累计天数</span></div>
+      <div class="cal-stat"><b>${st.papers || 0}</b><span>读过论文</span></div>
+      <div class="cal-stat"><b>${st.records || 0}</b><span>记录次数</span></div>
+    </div>
+    ${body}
+    <div id="calDetail" class="cal-detail">点某一天，看当天读了什么</div>
+    <div style="margin-top:12px;color:var(--dim);font-size:12px;line-height:1.8">
+      进度来自正文每段的「记到这里」按钮；历史笔记会在启动时自动补录，同一天多次阅读只算一次打卡。
+    </div>`;
+}
+
+function showDayDetail(iso){
+  const info = ((CAL.data || {}).days || {})[iso];
+  const box = document.getElementById('calDetail');
+  if(!box) return;
+  if(!info){
+    box.innerHTML = `<b>${iso}</b> · 这天没有阅读记录`;
+    return;
+  }
+  box.innerHTML = `<b>${iso}</b> · 阅读 ${info.count} 次<br>
+    ${(info.papers || []).map(x => `· ${escapeHtml(x)}`).join('<br>')}`;
+}
+
+/* ---------- 跨文献检索 ---------- */
+$('#btnSearch').onclick = () => {
+  $('#modalTitle').textContent = '跨文献检索';
+  $('#modalBody').innerHTML = `
+    <div class="row">
+      <input id="q" placeholder="例如：哪篇论文用了残差学习？" style="flex:1">
+      <button class="primary" onclick="doSearch()">搜索</button>
+    </div>
+    <div class="tip" style="color:var(--muted);font-size:12px;margin-bottom:10px">
+      在全部历史笔记里找结论，不只看当前这篇。优先语义检索，向量模型不在时退回关键词。
+    </div>
+    <div id="qres"></div>`;
+  $('#mask').classList.add('show');
+  setTimeout(()=>$('#q').focus(), 50);
+};
+
+async function doSearch(){
+  const q = $('#q').value.trim();
+  if(!q) return;
+  $('#qres').innerHTML = '<div style="color:var(--muted)">检索中…</div>';
+  const r = await api('/api/search?q=' + encodeURIComponent(q) + '&k=6');
+  if(!r.hits || !r.hits.length){
+    $('#qres').innerHTML = '<div style="color:var(--muted)">没有命中。先处理几篇论文再来。</div>';
+    return;
+  }
+  const modeTip = r.mode === 'vector' ? '语义检索' : '关键词检索（向量模型不可用）';
+  $('#qres').innerHTML = `<div style="color:var(--dim);font-size:11.5px;margin-bottom:8px">${modeTip} · ${r.hits.length} 条</div>`
+    + r.hits.map(h => `<div class="ev search-hit" onclick="openHitNote(${h.note_id})"
+        title="点击打开这篇论文">
+        <div style="color:var(--muted);font-size:11.5px;margin-bottom:3px">
+          ${h.score.toFixed(3)} · ${escapeHtml(h.title)} · ${escapeHtml(h.section)}
+          <span class="hit-open">打开 →</span></div>
+        ${escapeHtml(h.text)}
+      </div>`).join('');
+}
+
+async function openHitNote(id){
+  // 有快照就直接进三栏阅读，没有就退化成看笔记
+  const r = await api('/api/note/' + id + '/open', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({})});
+  if(r && r.task_id){
+    closeModal();
+    await loadTaskById(r.task_id, '已打开历史精读界面（未重新翻译）');
+    return;
+  }
+  const j = await api('/api/note/' + id);
+  if(!j || j.error) return toast('这篇打不开');
+  $('#modalTitle').textContent = j.title || '笔记';
+  $('#modalBody').innerHTML = `<div class="note-md">${mdToHtml(j.note_md || '')}</div>`;
+  $('#mask').classList.add('show');
+}
+
+/* ---------- 图片翻译（本机选图 / 拖拽 / 粘贴 + 历史记录） ---------- */
+$('#btnImage').onclick = async () => {
+  $('#modalTitle').textContent = '图片翻译';
+  $('#modalBody').innerHTML = `
+    <div id="dropZone" style="border:1px dashed var(--line);border-radius:10px;padding:18px;
+      text-align:center;cursor:pointer;transition:border-color .15s">
+      <div style="font-size:14px">点击选择图片，或把图片拖到这里</div>
+      <div style="color:var(--dim);font-size:12.5px;margin-top:4px">也可以直接 Ctrl+V 粘贴截图（结果自动保存到下方历史）</div>
+      <input id="imgFile" type="file" accept="image/*" hidden>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;margin:12px 0 6px">
+      <span style="color:var(--muted);font-size:12.5px">本次结果（按时间倒序，可连续识别多张）</span>
+      <span style="flex:1"></span>
+      <button onclick="document.getElementById('imgList').innerHTML=''" >清空本次</button>
+    </div>
+    <div id="imgList" style="display:flex;flex-direction:column;gap:12px"></div>
+    <div id="imgHistoryWrap" style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"></div>`;
+  $('#mask').classList.add('show');
+
+  const zone = $('#dropZone'), input = $('#imgFile');
+  zone.onclick = () => input.click();
+  input.onchange = () => input.files[0] && translateImage(input.files[0]);
+  zone.ondragover = e => { e.preventDefault(); zone.style.borderColor = 'var(--accent)'; };
+  zone.ondragleave = () => { zone.style.borderColor = 'var(--line)'; };
+  zone.ondrop = e => {
+    e.preventDefault(); zone.style.borderColor = 'var(--line)';
+    const f = e.dataTransfer.files[0];
+    if(f) translateImage(f);
+  };
+  document.onpaste = e => {
+    const item = [...((e.clipboardData && e.clipboardData.items) || [])]
+      .find(i => i.type.startsWith('image/'));
+    if(item){
+      const f = item.getAsFile();
+      if(f) translateImage(f);
+    }
+  };
+  await loadImageHistory();
+};
+
+function imageCardHtml(j, idx){
+  const warn = j.error ? `<div style="color:var(--warn);font-size:12.5px;margin-bottom:8px">${escapeHtml(j.error)}</div>` : '';
+  const metaParts = [
+    j.name ? escapeHtml(j.name) : '',
+    `${j.chars || (j.text || '').length || 0} 字`,
+    j.seconds ? `${Number(j.seconds).toFixed(1)} 秒` : '',
+    j.created_at ? escapeHtml(String(j.created_at).replace('T',' ').slice(0,16)) : '',
+  ].filter(Boolean).join(' · ');
+  const thumb = j.thumb ? `<img src="${j.thumb}" class="imgthumb" alt="">` : '';
+  return `
+    <div class="imgcard">
+      ${warn}
+      <div class="imgcard-h">
+        ${thumb}
+        <div style="flex:1;min-width:0">
+          <div style="font-size:12.5px;color:var(--muted)">${metaParts}</div>
+        </div>
+        <button onclick="copyText(document.getElementById('imgTgt${idx}').innerText)">复制译文</button>
+        <button onclick="copyText(document.getElementById('imgSrc${idx}').innerText)">复制原文</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px">
+        <div><div class="pno">原文</div><pre id="imgSrc${idx}" class="imgtext">${escapeHtml(j.text||'')}</pre></div>
+        <div><div class="pno">译文</div><pre id="imgTgt${idx}" class="imgtext">${escapeHtml(j.translation||'')}</pre></div>
+      </div>
+    </div>`;
+}
+
+let _imgSeq = 0;
+function renderImageResult(j){
+  // 兼容历史"查看"：追加到列表顶部，而不是覆盖掉上一张的结果
+  const list = $('#imgList');
+  if(!list) return;
+  list.insertAdjacentHTML('afterbegin', imageCardHtml(j, ++_imgSeq));
+}
+
+async function loadImageHistory(){
+  const wrap = $('#imgHistoryWrap');
+  if(!wrap) return;
+  const j = await api('/api/image/history');
+  const items = (j && j.items) || [];
+  const rows = items.map(it => `<tr>
+      <td class="nowrap">#${it.id}</td>
+      <td class="ellip" title="${escapeHtml((it.name||'') + ' ' + (it.preview||''))}">
+        ${escapeHtml(it.name || 'image.png')}
+        <span style="color:var(--dim);font-size:12px;margin-left:6px">${escapeHtml((it.preview||'').replace(/\s+/g,' '))}</span>
+      </td>
+      <td class="nowrap">${it.chars || 0} 字</td>
+      <td class="nowrap">${escapeHtml((it.created_at||'').replace('T',' ').slice(0,16))}</td>
+      <td class="nowrap">
+        <div style="display:inline-flex;gap:6px">
+          <button onclick="openImageHistory(${it.id})">查看</button>
+          <button class="danger" onclick="delImageHistory(${it.id})">删除</button>
+        </div>
+      </td>
+    </tr>`).join('');
+  wrap.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span style="font-size:13px;font-weight:600;color:var(--muted)">图片翻译历史（${items.length} 条）</span>
+      <span style="flex:1"></span>
+      ${items.length ? '<button class="danger" style="padding:4px 10px;font-size:12px" onclick="clearImageHistory()">清空历史</button>' : ''}
+    </div>
+    <div style="max-height:28vh;overflow:auto;border:1px solid var(--line);border-radius:8px">
+      <table><thead><tr><th>ID</th><th>图片 / 原文摘要</th><th>字数</th><th>时间</th><th>操作</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" style="color:var(--dim)">暂无图片翻译历史</td></tr>'}</tbody></table>
+    </div>`;
+}
+
+async function openImageHistory(id){
+  const item = await api('/api/image/history/' + id);
+  if(!item || item.error){ toast((item && item.error) || '记录不存在'); return; }
+  renderImageResult(item);
+  const box = $('#imgList');
+  if(box) box.scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+async function delImageHistory(id){
+  if(!confirm(`删除图片翻译记录 #${id}？`)) return;
+  const r = await api('/api/image/history/' + id + '/delete', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({})});
+  if(r && r.ok){ toast('已删除'); await loadImageHistory(); }
+  else toast('删除失败');
+}
+
+async function clearImageHistory(){
+  if(!confirm('确定清空全部图片翻译历史？此操作不可恢复。')) return;
+  const r = await api('/api/image/history/clear', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({})});
+  toast(`已清理 ${(r && r.deleted) || 0} 条图片历史`);
+  if($('#imgList')) $('#imgList').innerHTML = '';
+  await loadImageHistory();
+}
+
+async function translateImage(file){
+  const list = $('#imgList');
+  if(!list) return;
+  const idx = ++_imgSeq;
+  const holder = document.createElement('div');
+  holder.className = 'imgcard';
+  holder.innerHTML = `<div style="color:var(--muted);font-size:13px">${escapeHtml(file.name || '图片')} 识别中…（约 10~30 秒）</div>`;
+  list.insertBefore(holder, list.firstChild);
+  let j = null;
+  try{
+    const r = await fetch('/api/image/translate?name=' + encodeURIComponent(file.name || 'image.png'),
+      {method:'POST', body:file});
+    j = await r.json();
+  }catch(err){
+    holder.innerHTML = `<div style="color:var(--bad)">请求失败：${escapeHtml(String(err))}</div>`;
+    return;
+  }
+  if(!j || (j.error && !j.text)){
+    holder.innerHTML = `<div style="color:var(--bad)">${escapeHtml((j && j.error) || '处理失败')}</div>`;
+    return;
+  }
+  holder.outerHTML = imageCardHtml(j, idx);
+  await loadImageHistory();
+}
+
+
+/* ---------- 术语库 ---------- */
+$('#btnTerms').onclick = async () => {
+  const j = await api('/api/terms');
+  const rows = (j.terms || []).map(t => `<tr>
+      <td>${escapeHtml(t.source)}</td><td>${escapeHtml(t.target)}</td>
+      <td>${escapeHtml(t.domain||'')}</td>
+      <td>${t.origin === 'manual' ? '<span class="chip ok">人工</span>' : '<span class="chip">自动</span>'}</td>
+      <td>${escapeHtml(t.tgt_lng||'—')}</td>
+      <td><button onclick="delTerm('${escapeHtml(t.source).replace(/'/g,'&#39;')}')">删除</button></td>
+    </tr>`).join('');
+  $('#modalTitle').textContent = `术语库（${(j.terms||[]).length} 条）`;
+  $('#modalBody').innerHTML = `
+    <div class="row">
+      <input id="tSrc" placeholder="英文术语">
+      <input id="tTgt" placeholder="中文译法">
+      <input id="tDomain" placeholder="领域（可空）" style="max-width:130px">
+      <button class="primary" onclick="addTerm()">添加</button>
+      <button onclick="location.href='/api/terms/export'">导出 CSV</button>
+      ${task && task.sections && task.sections.length
+        ? '<button onclick="mineCandidates()">从当前论文挖候选</button>' : ''}
+    </div>
+    <div style="color:var(--muted);font-size:12px;margin-bottom:10px">
+      人工术语优先级高于自动提取；译法不会被自动候选覆盖。
+    </div>
+    <div id="candBox"></div>
+    <table><thead><tr><th>原文</th><th>译法</th><th>领域</th><th>来源</th><th>语言</th><th></th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6" style="color:var(--dim)">空</td></tr>'}</tbody></table>`;
+  $('#mask').classList.add('show');
+};
+
+/* 从当前论文挖候选术语，勾选后入库——这是术语闭环的第 2 步 */
+async function mineCandidates(){
+  const box = $('#candBox');
+  if(!task || !task.sections) return;
+  const text = task.sections
+    .filter(s => ['abstract','introduction','method'].includes(s.kind))
+    .map(s => (s.paras||[]).map(p=>p.source).join('\n'))
+    .join('\n\n');
+  if(!text.trim()) return toast('当前论文还没解析出正文');
+  box.innerHTML = '<div style="color:var(--muted);font-size:12.5px;margin-bottom:8px">抽取中，约 15 秒…</div>';
+  const r = await api('/api/terms/candidates', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({text, limit:12})});
+  if(r.error){ box.innerHTML = `<div style="color:var(--bad);font-size:12.5px">${escapeHtml(r.error)}</div>`; return; }
+  const cands = r.candidates || [];
+  LAST_CANDS = cands;
+  if(!cands.length){ box.innerHTML = '<div style="color:var(--muted);font-size:12.5px">没有挖到候选</div>'; return; }
+  box.innerHTML = `<div style="font-size:12.5px;color:var(--muted);margin-bottom:8px">
+      挖到 ${cands.length} 条，勾选后入库（领域已自动识别，可按需修改；已在库的不可选）</div>
+    <table><thead><tr><th></th><th>原文</th><th>译法</th><th>领域</th><th>说明</th><th>状态</th></tr></thead>
+    <tbody>${cands.map((c,i)=>`<tr>
+      <td style="width:26px"><input type="checkbox" data-i="${i}" ${c.in_db?'disabled':''} ${c.in_db?'':'checked'}></td>
+      <td>${escapeHtml(c.source)}</td><td>${escapeHtml(c.target)}</td>
+      <td style="width:110px"><input type="text" data-domain-i="${i}" value="${escapeHtml(c.domain||'general')}"
+        style="width:100%;padding:3px 6px;font-size:12px" ${c.in_db?'disabled':''}></td>
+      <td style="color:var(--muted);font-size:12px">${escapeHtml(c.reason||'')}</td>
+      <td>${c.in_db?'<span class="chip">已在库</span>':'<span class="chip ok">新候选</span>'}</td>
+    </tr>`).join('')}</tbody></table>
+    <div style="margin-top:10px"><button class="primary" onclick="acceptCands()">入库选中项</button></div>`;
+}
+
+async function acceptCands(cands){
+  const list = cands || LAST_CANDS || [];
+  const picked = [...document.querySelectorAll('#candBox input[type=checkbox]')]
+    .filter(cb => cb.checked && !cb.disabled)
+    .map(cb => {
+      const idx = Number(cb.dataset.i);
+      const item = list[idx];
+      if(!item) return null;
+      const dEl = document.querySelector(`#candBox input[data-domain-i="${idx}"]`);
+      return {...item, domain: (dEl && dEl.value.trim()) || item.domain || 'general'};
+    })
+    .filter(Boolean);
+  if(!picked.length) return toast('没有选中任何候选');
+  const r = await api('/api/terms/accept', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({candidates: picked})});
+  toast(`入库 ${r.accepted || 0} 条`);
+  $('#btnTerms').click(); health();
+}
+
+async function addTerm(){
+  const source = $('#tSrc').value.trim(), target = $('#tTgt').value.trim();
+  if(!source || !target) return toast('原文和译法都要填');
+  const r = await api('/api/terms', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({source, target, domain:$('#tDomain').value.trim() || 'general'})});
+  if(r.error) return toast(r.error);
+  toast('已添加'); $('#btnTerms').click(); health();
+}
+async function delTerm(source){
+  if(!confirm(`删除术语「${source}」？`)) return;
+  await api('/api/terms/delete', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({source})});
+  toast('已删除'); $('#btnTerms').click(); health();
+}
+
+/* ---------- 历史笔记 ---------- */
+async function renderNotesModal(){
+  const j = await api('/api/notes');
+  const notes = j.notes || [];
+  const oldCnt = notes.filter(n => !n.has_snapshot).length;
+  const rows = notes.map(n => `<tr>
+      <td class="nowrap">#${n.id}</td>
+      <td class="ellip" title="${escapeHtml(n.title||n.paper_path)}">${escapeHtml(n.title||n.paper_path)}</td>
+      <td class="nowrap">${((n.term_rate||1)*100).toFixed(0)}%</td>
+      <td class="nowrap">${n.difficulty
+        ? `<span class="diff-mini lv${n.difficulty}">${n.difficulty} · ${DIFF_LABELS[n.difficulty] || ''}</span>`
+        : `<button class="diff-mini unset" onclick="pickDifficulty(${n.id})">标注</button>`}</td>
+      <td class="nowrap">${n.read_percent ? Math.round(n.read_percent * 100) + '%' : '—'}</td>
+      <td class="nowrap">${escapeHtml((n.created_at||'').replace('T',' ').slice(0,16))}</td>
+      <td class="nowrap">
+        <div style="display:inline-flex;gap:6px">
+          ${n.has_snapshot ? `<button class="primary" onclick="openPaperSnapshot(${n.id})">打开阅读</button>` : ''}
+          <button onclick="openNote(${n.id})">查看笔记</button>
+          <button class="danger" onclick="delNote(${n.id})">删除</button>
+        </div>
+      </td>
+    </tr>`).join('');
+  $('#modalTitle').textContent = `历史笔记（${notes.length} 条）`;
+  $('#modalBody').innerHTML = `
+    <div class="row" style="align-items:center;margin-bottom:10px">
+      <span style="color:var(--muted);font-size:12px;flex:1">
+        带「打开阅读」的记录可直接秒开完整双语界面；删除会同时清理对应快照与检索索引。
+      </span>
+      ${oldCnt ? `<button onclick="clearNotes('old')" style="padding:4px 10px;font-size:12px">清理无快照旧记录（${oldCnt}）</button>` : ''}
+      ${notes.length ? `<button class="danger" onclick="clearNotes('all')" style="padding:4px 10px;font-size:12px">清空全部</button>` : ''}
+    </div>
+    <div style="max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:8px">
+      <table><thead><tr><th>ID</th><th>论文</th><th>一致率</th><th>难度</th><th>进度</th><th>时间</th><th>操作</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="7" style="color:var(--dim)">还没有笔记</td></tr>'}</tbody></table>
+    </div>
+    <div id="histNoteView" style="margin-top:14px"></div>`;
+  $('#mask').classList.add('show');
+}
+$('#btnNotes').onclick = renderNotesModal;
+$('#btnCal').onclick = openCalendar;
+async function delNote(id){
+  if(!confirm(`删除历史笔记 #${id}（含关联快照与检索记录）？`)) return;
+  const r = await api('/api/note/' + id + '/delete', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({})});
+  if(r && r.ok){ toast('已删除'); await renderNotesModal(); }
+  else toast('删除失败');
+}
+async function clearNotes(mode){
+  const msg = mode === 'all'
+    ? '确定清空全部历史笔记与阅读快照？此操作不可恢复。'
+    : '清理所有不带「打开阅读」快照的旧笔记（保留可秒开的精读快照）？';
+  if(!confirm(msg)) return;
+  const r = await api('/api/notes/clear', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({mode})});
+  toast(`已清理 ${(r && r.deleted) || 0} 条记录`);
+  await renderNotesModal();
+}
+async function openNote(id){
+  const box = $('#histNoteView');
+  if(!box) return;
+  box.innerHTML = '<div style="color:var(--muted);font-size:12.5px">加载中…</div>';
+  const n = await api('/api/note/' + id);
+  if(!n || n.error){
+    box.innerHTML = `<div style="color:var(--bad);font-size:12.5px">${escapeHtml((n && n.error) || '加载失败')}</div>`;
+    return;
+  }
+  const full = (n.note_md || '').trim() + (n.user_note && n.user_note.trim() ? '\n\n## 我的批注\n\n' + n.user_note.trim() : '');
+  box.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:12px;margin-bottom:6px">
+      <b style="font-size:13.5px">#${n.id} ${escapeHtml(n.title || '')}</b>
+      <span style="flex:1"></span>
+      <button onclick="location.href='/api/note/${n.id}/export?t='+Date.now()">导出 .md</button>
+    </div>
+    <div class="note-md" style="padding:4px 0">${full ? mdToHtml(full) : '<span style="color:var(--dim)">（这条笔记正文为空）</span>'}</div>`;
+  box.scrollIntoView({behavior:'smooth', block:'start'});
+}
+async function openPaperSnapshot(noteId){
+  const r = await api('/api/note/' + noteId + '/open', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({})});
+  if(!r || r.error){ toast((r && r.error) || '无法打开阅读快照', 3500); return; }
+  closeModal();
+  await loadTaskById(r.task_id, '已打开历史精读界面（未重新翻译）');
+}
+
+function closeModal(){
+  $('#mask').classList.remove('show');
+  document.querySelector('.modal').classList.remove('cal');
+  document.onpaste = null;  // 关掉弹窗后不该再拦粘贴
+}
+$('#modalClose').onclick = closeModal;
+$('#mask').onclick = e => { if(e.target.id === 'mask') closeModal(); };
+
+/* ---------- 恢复上一次任务（刷新不丢结果） ---------- */
+async function restore(){
+  try{
+    const t = await api('/api/task/last');
+    if(!t || t.error || !t.sections || !t.sections.length) return;
+    task = t; syncRerunBtn(); renderToc(t);
+    if(t.status === 'running'){
+      setBar(t.progress || 0); renderRead(t, true);
+      clearInterval(timer); timer = setInterval(poll, 700);
+    }else if(t.status === 'done'){
+      setBar(1); renderRead(t, false); renderRight(t);
+    }
+  }catch(e){}
+}
+
+applyTypo();
+health(); loadSettings(); restore(); setInterval(health, 15000);
+
+/* ---------- 右下角：就这篇论文提问 ---------- */
+let CHAT = { open:false, quotes:[], history:[], busy:false };
+
+function toggleChat(force){
+  CHAT.open = force === undefined ? !CHAT.open : !!force;
+  $('#chatPanel').classList.toggle('hide', !CHAT.open);
+  $('#chatFab').classList.toggle('active', CHAT.open);
+  $('#chatFab').classList.toggle('hidden', CHAT.open);
+  $('#chatFab').textContent = CHAT.open ? '×' : '问';
+  syncChatCtx();
+  if(CHAT.open) setTimeout(() => $('#chatInput').focus(), 60);
+}
+
+function addChatQuote(text){
+  const t = (text || '').trim();
+  if(!t) return;
+  if(CHAT.quotes.includes(t)) { toggleChat(true); return toast('这句已经在对话里了'); }
+  if(CHAT.quotes.length >= 6) return toast('最多引用 6 段，先删掉几段');
+  CHAT.quotes.push(t.slice(0, 600));
+  renderChatQuotes();
+  toggleChat(true);
+  toast('已加入对话引用');
+}
+
+function renderChatQuotes(){
+  const box = $('#chatQuotes');
+  if(!box) return;
+  box.classList.toggle('hide', CHAT.quotes.length === 0);
+  box.innerHTML = CHAT.quotes.map((q, i) => `
+    <span class="quote-chip" title="${escapeHtml(q)}">
+      ${escapeHtml(q.slice(0, 28))}${q.length > 28 ? '…' : ''}
+      <b onclick="removeChatQuote(${i})">×</b>
+    </span>`).join('');
+}
+
+function removeChatQuote(i){
+  CHAT.quotes.splice(i, 1);
+  renderChatQuotes();
+}
+
+function renderChatMsgs(){
+  const box = $('#chatMsgs');
+  if(!box) return;
+  if(!CHAT.history.length){
+    box.innerHTML = `<div class="chat-tip">
+      随便问：论文细节、方法原理、公式推导、写作建议、相关代码都行。<br>
+      正文里选中一段，点「加入对话」可以带着原文问。
+    </div>`;
+    return;
+  }
+  box.innerHTML = CHAT.history.map(m => `
+    <div class="msg ${m.role === 'user' ? 'me' : 'ai'}">
+      ${m.role === 'assistant' ? mdToHtml(m.content) : escapeHtml(m.content)}
+    </div>`).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function clearChat(){
+  CHAT.history = []; CHAT.quotes = [];
+  renderChatMsgs(); renderChatQuotes();
+}
+
+async function sendChat(){
+  if(CHAT.busy) return;
+  const input = $('#chatInput');
+  const q = (input.value || '').trim();
+  if(!q) return;
+  input.value = '';
+  CHAT.history.push({role:'user', content:q});
+  renderChatMsgs();
+
+  CHAT.busy = true;
+  const msgs = $('#chatMsgs');
+  msgs.insertAdjacentHTML('beforeend', '<div class="msg ai" id="chatPending">正在读论文…</div>');
+  msgs.scrollTop = msgs.scrollHeight;
+  try{
+    const r = await api('/api/chat', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        task_id: task ? task.id : null,
+        question: q,
+        quotes: CHAT.quotes,
+        history: CHAT.history.slice(0, -1).slice(-6),
+      })});
+    const pend = $('#chatPending');
+    if(pend) pend.remove();
+    if(r.error){ toast(r.error, 5000); CHAT.history.pop(); renderChatMsgs(); return; }
+    CHAT.history.push({role:'assistant', content:r.answer || ''});
+    renderChatMsgs();
+  }catch(err){
+    const pend = $('#chatPending');
+    if(pend) pend.remove();
+    toast('请求失败：' + String(err), 5000);
+    CHAT.history.pop(); renderChatMsgs();
+  }finally{
+    CHAT.busy = false;
+  }
+}
+
+// 选中正文文字 → 浮出「加入对话」
+(function initSelectionQuote(){
+  let btn = null;
+  const hide = () => { if(btn){ btn.remove(); btn = null; } };
+  document.addEventListener('mouseup', () => {
+    setTimeout(() => {
+      const sel = window.getSelection();
+      const text = (sel && sel.toString() || '').trim();
+      hide();
+      if(!text || text.length < 2 || !sel.rangeCount) return;
+      const node = sel.anchorNode;
+      const host = node && (node.nodeType === 1 ? node : node.parentElement);
+      // 正文和右栏（总结/笔记/要素）都能选中引用，对话面板自己除外
+      if(!host || !host.closest('#center, #right')) return;
+
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      btn = document.createElement('button');
+      btn.className = 'sel-quote';
+      btn.textContent = '加入对话';
+      btn.style.left = Math.min(window.innerWidth - 110, Math.max(8, rect.left + rect.width / 2 - 44)) + 'px';
+      btn.style.top = Math.max(8, rect.top - 38) + 'px';
+      btn.onmousedown = ev => { ev.preventDefault(); ev.stopPropagation(); };
+      btn.onclick = ev => { ev.stopPropagation(); addChatQuote(text); hide(); };
+      document.body.appendChild(btn);
+    }, 10);
+  });
+  document.addEventListener('mousedown', e => {
+    if(btn && e.target !== btn) hide();
+  });
+})();
+
+// 面板高度拖拽：记在浏览器里，下次打开还是这个高度
+function initChatResize(){
+  const panel = document.getElementById('chatPanel');
+  const bar = document.getElementById('chatResize');
+  if(!panel || !bar) return;
+  const saved = parseInt(localStorage.getItem('pr_chat_h') || '', 10);
+  if(saved) panel.style.setProperty('--chat-h', saved + 'px');
+
+  bar.addEventListener('mousedown', e => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = panel.getBoundingClientRect().height;
+    document.body.classList.add('resizing-y');
+    const move = ev => {
+      // 往上拖变高：delta 用 startY - clientY
+      const h = Math.min(window.innerHeight - 96, Math.max(240, startH + (startY - ev.clientY)));
+      panel.style.setProperty('--chat-h', h + 'px');
+    };
+    const up = () => {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+      document.body.classList.remove('resizing-y');
+      localStorage.setItem('pr_chat_h', Math.round(panel.getBoundingClientRect().height));
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  });
+
+  // 双击恢复默认高度
+  bar.addEventListener('dblclick', () => {
+    panel.style.removeProperty('--chat-h');
+    localStorage.removeItem('pr_chat_h');
+  });
+}
+
+// 面板 DOM 在 script 之后，等解析完再绑事件
+document.addEventListener('DOMContentLoaded', () => {
+  $('#chatFab').onclick = () => toggleChat();
+  $('#chatClose').onclick = () => toggleChat(false);
+  $('#chatSend').onclick = sendChat;
+  $('#chatInput').addEventListener('keydown', e => {
+    if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendChat(); }
+  });
+  renderChatMsgs();
+  initChatResize();
+  if(location.hash === '#chat') toggleChat(true);
+  if(location.hash === '#calendar') setTimeout(openCalendar, 600);
+  // 支持 /#chat 直接打开对话框
+});
+
+</script>
+
+<button id="chatFab" title="就这篇论文提问">问</button>
+<div id="chatPanel" class="hide">
+  <div class="chat-resize" id="chatResize" title="上下拖动调整高度，双击恢复默认"></div>
+  <div class="chat-h">
+    <span class="who"><i></i>AI 助手</span>
+    <span class="ctx" id="chatCtx">· 已加载当前论文与总结</span>
+    <span style="flex:1"></span>
+    <button onclick="clearChat()">清空</button>
+    <button id="chatClose" title="收起">×</button>
+  </div>
+  <div id="chatMsgs"></div>
+  <div id="chatQuotes" class="hide"></div>
+  <div class="chat-in">
+    <textarea id="chatInput" rows="1" placeholder="问点什么…（Enter 发送）"></textarea>
+    <button id="chatSend" class="primary">发送</button>
+  </div>
+</div>
+</body>
+</html>
